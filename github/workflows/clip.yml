@@ -1,0 +1,52 @@
+# Save this as .github/workflows/clip.yml in your repo
+name: clix-clipper
+
+on:
+  schedule:
+    - cron: "0 14 * * *"   # daily, 14:00 UTC; change to taste
+  workflow_dispatch:        # lets you run it manually from the Actions tab
+
+permissions:
+  contents: write           # needed to commit state.json back
+
+jobs:
+  clip:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      # Dry run by default. Set repo variable POST_ENABLED=true to go live.
+      - name: Run bot
+        run: python clip_bot.py ${{ vars.POST_ENABLED == 'true' && '--post' || '' }}
+        env:
+          TWITCH_CLIENT_ID: ${{ secrets.TWITCH_CLIENT_ID }}
+          TWITCH_CLIENT_SECRET: ${{ secrets.TWITCH_CLIENT_SECRET }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          X_API_KEY: ${{ secrets.X_API_KEY }}
+          X_API_SECRET: ${{ secrets.X_API_SECRET }}
+          X_ACCESS_TOKEN: ${{ secrets.X_ACCESS_TOKEN }}
+          X_ACCESS_SECRET: ${{ secrets.X_ACCESS_SECRET }}
+
+      # Lets you watch the generated clip from the run page, even in dry run
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: clips
+          path: clips/
+          if-no-files-found: ignore
+
+      # Remember which VODs are done so nothing is posted twice
+      - name: Save state
+        run: |
+          git config user.name "clip-bot"
+          git config user.email "clip-bot@users.noreply.github.com"
+          git add state.json 2>/dev/null || true
+          git diff --cached --quiet || (git commit -m "update state" && git push)
